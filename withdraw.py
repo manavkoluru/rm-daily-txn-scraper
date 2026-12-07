@@ -24,7 +24,7 @@ import os
 import re
 import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 
@@ -66,6 +66,11 @@ def load_rate_91_set() -> set:
 def returns_inr(usd: float, is_91: bool) -> float:
     """E-wallet withdrawals use the returns rate (7% tax deducted)."""
     return round(usd * (91 if is_91 else 97) * 0.93, 2)
+
+
+def ordinal_day(day: int) -> str:
+    suffix = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{day}{suffix}"
 
 
 # ── Shared account split (see shared_accounts.json) ──────────────────────────
@@ -738,6 +743,8 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         f"\n\n🚫 *Withdrawal window closed*\n_{time_block_msg}_\n"
         f"_Remaining accounts were skipped automatically._"
     ) if time_block_msg else ""
+    group_inr_totals: dict[str, float] = {}
+    group_success_counts: dict[str, int] = {}
 
     for group_bot, group_res in group_results.items():
         # Count successful withdrawals
@@ -785,6 +792,8 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         split_rows = [r for r in shared_by_bot.get(group_bot, []) if "shared" in r and r["status"] == "success"]
         split_usd = sum(r["shared"]["ranj_usd"] for r in split_rows)
         split_inr = sum(r["shared"]["cfg"]["weekly_share_inr"] for r in split_rows if r["shared"]["active"])
+        group_inr_totals[group_bot] = g_inr + split_inr
+        group_success_counts[group_bot] = success_count
         t_usd = g_usd + split_usd
         t_inr = g_inr + split_inr
         subtotal = f"\n  _Subtotal: ${t_usd:,} (₹{t_inr:,.2f})_" if t_usd else ""
@@ -818,9 +827,49 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         # Other groups: send to others bot
         elif group_bot not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, group_msg)
-        # Prithvi & Ranjitha groups: also send to manav bot
-        if group_bot in ("rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
+        # Pavana, Prithvi & Ranjitha groups: also send to manav bot
+        if group_bot in ("rm_daily_txns_pavana_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, group_msg)
+
+    withdrawal_date = datetime.now()
+    payment_date = withdrawal_date + timedelta(days=7)
+    summary_lines = [
+        f"💸 *{ordinal_day(withdrawal_date.day)} {withdrawal_date:%B} Withdrawal "
+        f"({ordinal_day(payment_date.day)} {payment_date:%B} payment)*",
+        "",
+    ]
+    for group_bot, amount_inr in sorted(
+        group_inr_totals.items(),
+        key=lambda item: group_label(item[0]).casefold(),
+    ):
+        successes = group_success_counts[group_bot]
+        if successes > 0:
+            account_label = "account" if successes == 1 else "accounts"
+            summary_lines.append(
+                f"{group_label(group_bot)} : ₹{amount_inr:,.0f} "
+                f"({successes} successful {account_label})"
+            )
+
+    total_inr = sum(group_inr_totals.values())
+    if len(summary_lines) == 2:
+        summary_lines.append("No successful withdrawals.")
+    summary_lines.extend([
+        "",
+        f"*Total : ₹{total_inr:,.0f}*",
+        "",
+        f"Accounts processed: {len(results)}",
+        f"✅ Successful: {len(success_list)}  |  ⏭ Skipped: {len(skipped_list)}  |  ❌ Errors: {len(error_list)}",
+    ])
+    if error_list:
+        summary_lines.extend(["", "*Failed accounts*"])
+        for r in error_list:
+            summary_lines.append(
+                f"❌ {r['display_name']} ({r['username']}) — {group_label(r['bot'])}\n"
+                f"Reason: {r['reason']}"
+            )
+            if r["ui_msg"]:
+                summary_lines.append(f"Site message: {r['ui_msg']}")
+    send_to_bot("rm_daily_txns_manav_bot", bot_cfg, "\n".join(summary_lines))
 
 
 if __name__ == "__main__":
