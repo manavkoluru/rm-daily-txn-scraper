@@ -350,7 +350,7 @@ def main(account_id: str):
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, telegram_msg)
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, telegram_msg)
         # Other groups: send to others bot
-        elif bot_name not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
+        elif not bot_cfg.get(bot_name, {}).get("exclusive") and bot_name not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, telegram_msg)
         # Pavana, Prithvi & Ranjitha groups: also send to manav bot
         if bot_name in ("rm_daily_txns_pavana_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
@@ -367,7 +367,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "input",
-        help="Group name (manav|ranjitha|pavana|poornima|vasu|manjula) or R-ID (e.g. R523341)",
+        help="Group name (manav|satish|ranjitha|pavana|poornima|vasu|manjula) or R-ID (e.g. R523341)",
     )
     args = parser.parse_args()
     main(args.input)

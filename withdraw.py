@@ -171,6 +171,9 @@ def send_to_bot(bot_name: str, bot_config: dict, message: str) -> None:
     token   = os.getenv(cfg["token_env"])
     chat_id = os.getenv(cfg["chat_id_env"])
     if not token or not chat_id:
+        if cfg.get("exclusive"):
+            print(f"  [ERROR] Missing credentials for '{bot_name}' — cannot deliver exclusive report")
+            return
         if bot_name != "rm_daily_txns_others_bot":
             send_to_bot("rm_daily_txns_others_bot", bot_config, message)
         else:
@@ -820,6 +823,8 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
 
         # Send to group's own bot
         send_to_bot(group_bot, bot_cfg, group_msg)
+        if bot_cfg.get(group_bot, {}).get("exclusive"):
+            continue
         # Poornima group: also send to manav and others bots
         if group_bot == "rm_daily_txns_poornima_bot":
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, group_msg)
@@ -860,15 +865,19 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         f"Accounts processed: {len(results)}",
         f"✅ Successful: {len(success_list)}  |  ⏭ Skipped: {len(skipped_list)}  |  ❌ Errors: {len(error_list)}",
     ])
-    if error_list:
+    summary_errors = [r for r in error_list if not bot_cfg.get(r["bot"], {}).get("exclusive")]
+    if summary_errors:
         summary_lines.extend(["", "*Failed accounts*"])
-        for r in error_list:
+        for r in summary_errors:
             summary_lines.append(
                 f"❌ {r['display_name']} ({r['username']}) — {group_label(r['bot'])}\n"
                 f"Reason: {r['reason']}"
             )
             if r["ui_msg"]:
                 summary_lines.append(f"Site message: {r['ui_msg']}")
+    exclusive_errors = len(error_list) - len(summary_errors)
+    if exclusive_errors:
+        summary_lines.append(f"\n{exclusive_errors} exclusive-group error(s): account details restricted to the group's bot.")
     send_to_bot("rm_daily_txns_manav_bot", bot_cfg, "\n".join(summary_lines))
 
 
