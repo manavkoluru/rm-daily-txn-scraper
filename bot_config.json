@@ -22,7 +22,7 @@
   "rm_daily_txns_satish_bot": {
     "token_env": "TELEGRAM_BOT_TOKEN_SATISH",
     "chat_id_env": "TELEGRAM_CHAT_ID_SATISH",
-    "exclusive": true
+    "no_fallback": true
   },
   "rm_daily_txns_others_bot": {
     "token_env": "TELEGRAM_BOT_TOKEN_OTHERS",

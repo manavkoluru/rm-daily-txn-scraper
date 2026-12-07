@@ -345,12 +345,14 @@ def main(account_id: str):
 
         # Send to group's own bot
         send_to_bot(bot_name, bot_cfg, telegram_msg)
+        if bot_cfg.get(bot_name, {}).get("no_fallback"):
+            send_to_bot("rm_daily_txns_manav_bot", bot_cfg, telegram_msg)
         # Poornima group: also send to manav and others bots
-        if bot_name == "rm_daily_txns_poornima_bot":
+        elif bot_name == "rm_daily_txns_poornima_bot":
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, telegram_msg)
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, telegram_msg)
         # Other groups: send to others bot
-        elif not bot_cfg.get(bot_name, {}).get("exclusive") and bot_name not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
+        elif bot_name not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, telegram_msg)
         # Pavana, Prithvi & Ranjitha groups: also send to manav bot
         if bot_name in ("rm_daily_txns_pavana_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
