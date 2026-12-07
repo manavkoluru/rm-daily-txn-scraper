@@ -1,4 +1,4 @@
-"""Offline checks for exclusive Satish delivery; no scraping or Telegram calls."""
+"""Offline checks for Satish-to-Manav delivery; no external calls."""
 
 import ast
 import json
@@ -33,7 +33,7 @@ class SatishRoutingTests(unittest.TestCase):
         self.assertEqual(self.config[SATISH]["token_env"], "TELEGRAM_BOT_TOKEN_SATISH")
         self.assertEqual(self.config[SATISH]["chat_id_env"], "TELEGRAM_CHAT_ID_SATISH")
 
-    def test_group_reports_are_not_forwarded(self):
+    def test_group_reports_are_sent_to_satish_and_manav(self):
         for filename, variable, config_variable in (
             ("main.py", "bot_name", "bot_config"),
             ("withdraw.py", "group_bot", "bot_cfg"),
@@ -55,7 +55,7 @@ class SatishRoutingTests(unittest.TestCase):
                 if isinstance(children, list) and send in children
             )
             statements = siblings[siblings.index(send):]
-            for bot, expected in ((SATISH, [SATISH]), ("rm_daily_txns_pavana_bot", None)):
+            for bot, expected in ((SATISH, [SATISH, "rm_daily_txns_manav_bot"]), ("rm_daily_txns_pavana_bot", None)):
                 with self.subTest(script=filename, bot=bot):
                     sender = Mock()
                     namespace = {
@@ -85,16 +85,26 @@ class SatishRoutingTests(unittest.TestCase):
                 namespace["requests"].post.assert_not_called()
                 namespace["print"].assert_called()
 
-    def test_rich_status_destination(self):
+    def test_rich_status_is_sent_to_both_bots(self):
         tree = read_tree("rich_status_check.py")
-        assignment = next(
-            n for n in ast.walk(tree) if isinstance(n, ast.Assign)
-            and any(isinstance(t, ast.Name) and t.id == "destination" for t in n.targets)
+        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+        branch = next(
+            n for n in ast.walk(main) if isinstance(n, ast.If)
+            and any(isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)
+                    and child.func.attr == "get"
+                    and isinstance(child.func.value, ast.Call)
+                    and isinstance(child.func.value.func, ast.Attribute)
+                    and child.func.value.func.attr == "get"
+                    and isinstance(child.func.value.func.value, ast.Name)
+                    and child.func.value.func.value.id == "bot_cfg"
+                    for child in ast.walk(n.test))
+            and any(isinstance(child, ast.Call) and isinstance(child.func, ast.Name)
+                    and child.func.id == "send_to_bot" for child in ast.walk(n))
         )
-        for bot, expected in ((SATISH, SATISH), ("rm_daily_txns_manav_bot", "rm_rich_status_bot")):
-            namespace = {"group_bot": bot, "bot_cfg": self.config}
-            execute([assignment], namespace)
-            self.assertEqual(namespace["destination"], expected)
+        sender = Mock()
+        namespace = {"group_bot": SATISH, "bot_cfg": self.config, "group_msg": "report", "send_to_bot": sender}
+        execute([branch], namespace)
+        self.assertEqual([call.args[0] for call in sender.call_args_list], [SATISH, "rm_daily_txns_manav_bot"])
 
     def test_existing_sunday_pending_account_is_rerouted(self):
         tree = read_tree("withdraw_sunday.py")
@@ -116,7 +126,7 @@ class SatishRoutingTests(unittest.TestCase):
         execute([mapping, assignment], namespace)
         self.assertEqual(namespace["r"]["bot"], SATISH)
 
-    def test_summary_keeps_total_but_not_private_errors(self):
+    def test_summary_includes_satish_total_and_account_error(self):
         main = next(n for n in read_tree("withdraw.py").body if isinstance(n, ast.FunctionDef) and n.name == "main")
         start = next(i for i, n in enumerate(main.body) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "withdrawal_date" for t in n.targets))
         error = {"bot": SATISH, "username": "R635536", "display_name": "Satish", "reason": "Private failure", "ui_msg": "Private site response"}
@@ -133,8 +143,9 @@ class SatishRoutingTests(unittest.TestCase):
         message = sender.call_args.args[2]
         self.assertIn("Satish : ₹900", message)
         self.assertIn("Total : ₹900", message)
-        self.assertNotIn("R635536", message)
-        self.assertNotIn("Private", message)
+        self.assertIn("R635536", message)
+        self.assertIn("Private failure", message)
+        self.assertIn("Private site response", message)
 
 
 if __name__ == "__main__":

@@ -4,12 +4,11 @@
 
 ### Satish group
 
-Account `R635536` belongs only to `rm_daily_txns_satish_bot`, which delivers
+Account `R635536` belongs to `rm_daily_txns_satish_bot`, which delivers
 through Telegram bot `@satish_rm_txns_bot`. Daily reports, weekly and Sunday
-withdrawals, withdrawal history, flushout alerts, and rich status reports go
-only to this bot. Missing credentials do not fall back to another bot.
-The consolidated withdrawal summary in Manav still includes Satish's group
-total and count, but excludes Satish's account-level error details.
+withdrawals, withdrawal history, flushout alerts, rich status reports, and
+account-level errors go to both Satish and Manav. Satish messages do not fall
+back to other group bots if credentials are missing.
 
 Set `TELEGRAM_BOT_TOKEN_SATISH` and `TELEGRAM_CHAT_ID_SATISH` in the local
 environment and GitHub Actions repository secrets. Never commit bot tokens.

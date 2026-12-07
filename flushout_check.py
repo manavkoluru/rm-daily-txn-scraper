@@ -118,8 +118,8 @@ def send_to_bot(bot_name: str, bot_config: dict, message: str) -> None:
     token = os.getenv(cfg["token_env"])
     chat_id = os.getenv(cfg["chat_id_env"])
     if not token or not chat_id:
-        if cfg.get("exclusive"):
-            print(f"  [ERROR] Missing credentials for '{bot_name}' — cannot deliver exclusive report")
+        if cfg.get("no_fallback"):
+            print(f"  [ERROR] Missing credentials for '{bot_name}' — cannot deliver report")
             return
         if bot_name != "rm_daily_txns_others_bot":
             send_to_bot("rm_daily_txns_others_bot", bot_config, message)
@@ -515,7 +515,8 @@ def main(only_account: str = None, only_group: str = None):
 
         # Send to group's own bot
         send_to_bot(group_bot, bot_cfg, group_msg)
-        if bot_cfg.get(group_bot, {}).get("exclusive"):
+        if bot_cfg.get(group_bot, {}).get("no_fallback"):
+            send_to_bot("rm_daily_txns_manav_bot", bot_cfg, group_msg)
             continue
         # Poornima group: also send to manav and others bots
         if group_bot == "rm_daily_txns_poornima_bot":
