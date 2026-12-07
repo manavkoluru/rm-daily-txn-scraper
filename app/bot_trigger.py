@@ -41,7 +41,7 @@ WORKFLOW_FILE      = "daily_scrape.yml"
 BRANCH             = "main"
 
 GITHUB_API    = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}"
-KNOWN_GROUPS  = ["manav", "ranjitha", "pavana", "poornima", "others", "vasu", "manjula", "prithvi", "roopa", "meghana", "deepa", "vandana", "gayathri", "navya"]
+KNOWN_GROUPS  = ["manav", "satish", "ranjitha", "pavana", "poornima", "others", "vasu", "manjula", "prithvi", "roopa", "meghana", "deepa", "vandana", "gayathri", "navya"]
 
 # ── Help texts ────────────────────────────────────────────────────────────────
 
@@ -51,6 +51,7 @@ DAILY_HELP = """
 *📊 Daily scraper:*
 `/daily`              — All accounts
 `/daily manav`        — Manav's accounts only
+`/daily satish`       — Satish's accounts only
 `/daily ranjitha`     — Ranjitha's accounts only
 `/daily pavana`       — Pavana's accounts only
 `/daily poornima`     — Poornima's accounts only
@@ -74,6 +75,7 @@ WITHDRAW_HELP = """
 *📊 Daily scraper:*
 `/daily`              — All accounts
 `/daily manav`        — Manav's accounts only
+`/daily satish`       — Satish's accounts only
 `/daily ranjitha`     — Ranjitha's accounts only
 `/daily pavana`       — Pavana's accounts only
 `/daily poornima`     — Poornima's accounts only
@@ -89,6 +91,7 @@ WITHDRAW_HELP = """
 *💸 Withdrawals:*
 `/withdraw_all`       — All accounts
 `/withdraw manav`     — Manav's accounts
+`/withdraw satish`    — Satish's accounts
 `/withdraw ranjitha`  — Ranjitha's accounts
 `/withdraw pavana`    — Pavana's accounts
 `/withdraw poornima`  — Poornima's accounts

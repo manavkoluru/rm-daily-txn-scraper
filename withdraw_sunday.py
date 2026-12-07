@@ -139,6 +139,9 @@ def send_to_bot(bot_name: str, bot_config: dict, message: str) -> None:
     token = os.getenv(cfg["token_env"])
     chat_id = os.getenv(cfg["chat_id_env"])
     if not token or not chat_id:
+        if cfg.get("exclusive"):
+            print(f"  [ERROR] Missing credentials for '{bot_name}' — cannot deliver exclusive report")
+            return
         if bot_name != "rm_daily_txns_others_bot":
             send_to_bot("rm_daily_txns_others_bot", bot_config, message)
         else:
@@ -339,6 +342,12 @@ def main(dry_run: bool = False):
 
     bot_cfg = _load("bot_config.json")
     name_map = _load("user_name_mapping.json")
+    current_bot_by_user = {
+        username: bot
+        for bot, usernames in _load("user_bot_mapping.json").items()
+        if bot_cfg.get(bot, {}).get("exclusive")
+        for username in usernames
+    }
 
     print(f"\n{'═'*W}")
     print(f"  💸 Sunday Withdrawal — {len(pending_accounts)} account(s) pending")
@@ -374,7 +383,7 @@ def main(dry_run: bool = False):
 
             r["username"] = username
             r["display_name"] = display
-            r["bot"] = acc.get("bot", "rm_daily_txns_others_bot")
+            r["bot"] = current_bot_by_user.get(username, acc.get("bot", "rm_daily_txns_others_bot"))
             r["is_91"] = acc.get("is_91", False)
             results.append(r)
 
@@ -478,6 +487,8 @@ def main(dry_run: bool = False):
 
         # Send to group's own bot
         send_to_bot(group_bot, bot_cfg, group_msg)
+        if bot_cfg.get(group_bot, {}).get("exclusive"):
+            continue
         # Poornima group: also send to manav and others bots
         if group_bot == "rm_daily_txns_poornima_bot":
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, group_msg)
@@ -485,8 +496,8 @@ def main(dry_run: bool = False):
         # Other groups: send to others bot
         elif group_bot not in ("rm_daily_txns_others_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_roopa_bot", "rm_daily_txns_gayathri_bot", "rm_daily_txns_navya_bot"):
             send_to_bot("rm_daily_txns_others_bot", bot_cfg, group_msg)
-        # Prithvi & Ranjitha groups: also send to manav bot
-        if group_bot in ("rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
+        # Pavana, Prithvi & Ranjitha groups: also send to manav bot
+        if group_bot in ("rm_daily_txns_pavana_bot", "rm_daily_txns_prithvi_bot", "rm_daily_txns_ranjitha_bot"):
             send_to_bot("rm_daily_txns_manav_bot", bot_cfg, group_msg)
 
     # ── Clean up pending file after processing ─────────────────────────────────
