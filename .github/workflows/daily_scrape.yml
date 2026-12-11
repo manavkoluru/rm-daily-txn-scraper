@@ -105,8 +105,8 @@ jobs:
     name: Weekly Withdrawal
     runs-on: ubuntu-latest
     if: |
-      (github.event_name == 'schedule' && github.event.schedule == '00 04 * * 6')
-      || (github.event_name == 'workflow_dispatch' && (github.event.inputs.job == 'withdrawal' || github.event.inputs.job == 'all'))
+      (github.event_name == 'schedul' && github.event.schedule == '00 04 * * 6')
+      || (github.event_name == 'workflow_dispatc' && (github.event.inputs.job == 'withdrawa' || github.event.inputs.job == 'al'))
     steps:
       - uses: actions/checkout@v4
 
