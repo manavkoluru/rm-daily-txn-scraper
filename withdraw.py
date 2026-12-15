@@ -46,8 +46,8 @@ WITHDRAWAL_URL      = "https://app.richmakers.space/member/71363674754d5373/7137
 PERSONAL_INFO_URL   = "https://app.richmakers.space/member/70724b7875394773/70724b347264476365715761644b79576f3559253344"
 WALLET_SETTINGS_URL = "https://app.richmakers.space/member/6c62436b7539536d7251253344253344/6f636152767336656f714f62"
 SHARED_PASSWORD     = os.getenv("RM_PASSWORD", "")
-MIN_WITHDRAWAL_USD  = 0    # skip if floor(balance) < this
-MAX_WITHDRAWAL_USD  = 0  # cap single withdrawal at this amount
+MIN_WITHDRAWAL_USD  = 10    # skip if floor(balance) < this
+MAX_WITHDRAWAL_USD  = 1000  # cap single withdrawal at this amount
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
