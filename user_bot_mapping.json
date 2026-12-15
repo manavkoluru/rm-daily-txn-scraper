@@ -1,10 +1,10 @@
 {
-  "_comment": "Map each bot to the R-ID usernames it should receive reports for. A user can appear in multiple bots.",
+  "_comment": "Map each bot to the R-ID usernames it should receive reports for. A user can appear in multiple bots. Ranjitha : 'R635562' -- Satish : 'R635536' -- Navya : 'R236566' --- Deepa : 'R656543' --- Abhilasha1 : 'R412123' --- uma : 'R423643', 'R114642'",
   "rm_daily_txns_ranjitha_bot": [
     "R553232", "R252515", "R655231", "R531333", "R661246",
     "R446254", "R346252", "R446446", "R546465", "R462236",
     "R366545", "R241653", "R645643", "R325553",
-    "R416232", "R223512", "R155424", "R635562"
+    "R416232", "R223512", "R155424"
   ],
   "rm_daily_txns_poornima_bot": ["R436362", "R255342", "R215161"],
 
@@ -18,10 +18,9 @@
     "R523341", "R526444", "R625263", "R611666", "R163446",
     "R366352", "R316536", "R624521", "R531123", "R143412",
     "R144612", "R136115", "R313624", "R132623", "R233246",
-    "R543611", "R244453","R236566", "R116113", "R254542", "R464342"
- , "R412123" ],
+    "R543611", "R244453", "R116113", "R254542", "R464342"],
 
-  "rm_daily_txns_satish_bot": ["R635536"],
+  "rm_daily_txns_satish_bot": [],
 
   "rm_daily_txns_prithvi_bot": ["R632635", "R555454"],
   "rm_daily_txns_roopa_bot": [
@@ -29,7 +28,7 @@
     "R663131", "R633222", "R531341"
   ],
   "rm_daily_txns_meghana_bot": ["R316635", "R152545", "R256332"],
-  "rm_daily_txns_deepa_bot": ["R316434", "R656543"],
+  "rm_daily_txns_deepa_bot": ["R316434"],
   "rm_daily_txns_vandana_bot": ["R352234", "R114561","R562446" ],
   "rm_daily_txns_gayathri_bot": ["R432246"],
   "rm_daily_txns_navya_bot": ["R254533", "R142664"],
@@ -39,7 +38,7 @@
     "R332242", "R655213", "R553354", "R146431", "R552111",
     "R555142", "R545666", "R132264", "R553556", "R221634",
     "R315144", "R416423", "R132351", "R134123", "R624452",
-    "R456511", "R556341", "R445345", "R166342", "R453546", "R415512", "R114642", "R423643", "R242212"
+    "R456511", "R556341", "R445345", "R166342", "R453546", "R415512", "R242212"
   ],
 
   "rm_daily_txns_manjula_bot": [
