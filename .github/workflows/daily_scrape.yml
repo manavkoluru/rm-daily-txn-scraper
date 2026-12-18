@@ -12,8 +12,8 @@ on:
     - cron: '00 04 * * *'
       timezone: 'Asia/Kolkata'
     # Weekly Withdrawal - Every Saturday at 08:00 IST
-    - cron: '00 04 * * 6'
-      timezone: 'Asia/Kolkata'
+   # - cron: '00 04 * * 6'
+   #   timezone: 'Asia/Kolkata'
     # Sunday Withdrawal - Every Sunday at 08:00 IST (for pending accounts)
     - cron: '00 04 * * 0'
       timezone: 'Asia/Kolkata'
