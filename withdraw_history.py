@@ -369,7 +369,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "input",
-        help="Group name (manav|satish|ranjitha|pavana|poornima|vasu|manjula) or R-ID (e.g. R523341)",
+        help="Group name (manav|ranjitha|pavana|poornima|vasu|manjula) or R-ID (e.g. R523341)",
     )
     args = parser.parse_args()
     main(args.input)

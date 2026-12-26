@@ -2,23 +2,6 @@
 
 ## Summary of Changes
 
-### Satish group
-
-Account `R635536` belongs to `rm_daily_txns_satish_bot`, which delivers
-through Telegram bot `@satish_rm_txns_bot`. Daily reports, weekly and Sunday
-withdrawals, withdrawal history, flushout alerts, rich status reports, and
-account-level errors go to both Satish and Manav. Satish messages do not fall
-back to other group bots if credentials are missing.
-
-Set `TELEGRAM_BOT_TOKEN_SATISH` and `TELEGRAM_CHAT_ID_SATISH` in the local
-environment and GitHub Actions repository secrets. Never commit bot tokens.
-The recipient must start the Telegram bot before it can send messages.
-
-Use `python3 main.py --bot rm_daily_txns_satish_bot`, or `--group satish`
-for withdrawal, flushout, and rich status commands.
-Withdrawal history accepts `python3 withdraw_history.py satish`.
-The existing command bots accept `/daily satish` and `/withdraw satish`.
-
 ### 1. ✅ New Command: `flushout_check.py`
 Identifies accounts where remaining balance will run out in <15 days based on daily credit rate.
 

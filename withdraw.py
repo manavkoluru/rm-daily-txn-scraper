@@ -1,6 +1,6 @@
 """
-Weekly automated withdrawal script for richmakers.space.
-Runs every Saturday at 08:00 IST via GitHub Actions.
+Automated withdrawal script for richmakers.space.
+Runs on the 15th and 30th of every month at 10:00 IST via GitHub Actions.
 
 For each account:
   1. Logs in via Playwright
@@ -30,7 +30,7 @@ import requests
 
 from main import fetch_activation_history
 from rate_rules import resolve_is_91
-from shared_split import earliest_activation_date, load_shared_accounts, split_status, weekly_split
+from shared_split import earliest_activation_date, load_shared_accounts, split_status, withdrawal_split
 
 try:
     from playwright.sync_api import sync_playwright
@@ -65,7 +65,7 @@ def load_rate_91_set() -> set:
 
 def returns_inr(usd: float, is_91: bool) -> float:
     """E-wallet withdrawals use the returns rate (7% tax deducted)."""
-    return round(usd * (91 if is_91 else 97) * 0.93, 2)
+    return round(usd * (91 if is_91 else 100) * 0.93, 2)
 
 
 def ordinal_day(day: int) -> str:
@@ -87,7 +87,7 @@ def shared_split_text(r: dict) -> str:
     lines = [f"     🤝 Shared with Ranjitha — total investment ${cfg['total_investment_usd']:,}"]
     if sh["active"]:
         lines.append(
-            f"     Ranjitha share: *${sh['ranj_usd']:,}* (₹{cfg['weekly_share_inr']:,}) · "
+            f"     Ranjitha share: *${sh['ranj_usd']:,}* (₹{returns_inr(sh['ranj_usd'], r['is_91']):,.2f}) · "
             f"Manav share: *${sh['owner_usd']:,}* (₹{returns_inr(sh['owner_usd'], r['is_91']):,.2f})"
         )
     else:
@@ -107,14 +107,14 @@ def ranjitha_shared_text(r: dict) -> str:
         return f"  ⏭  *{name}* _(shared)_\n     Reason: {r['reason']}"
     sh = r["shared"]
     cfg = sh["cfg"]
-    rate = "@91rs" if r["is_91"] else "@97rs"
+    rate = "@91rs" if r["is_91"] else "@100rs"
     lines = [
         f"  🤝 *{name}* _{rate} (shared)_",
         f"     Total investment: ${cfg['total_investment_usd']:,} · Your share: ${cfg['split_share_usd']:,}",
     ]
     if sh["active"]:
         lines.append(
-            f"     Weekly share: *${sh['ranj_usd']:,}* (₹{cfg['weekly_share_inr']:,}) — added to total"
+            f"     Share: *${sh['ranj_usd']:,}* (₹{returns_inr(sh['ranj_usd'], r['is_91']):,.2f}) — added to total"
         )
     else:
         lines.append(f"     Share ended after {cfg['split_days']} days")
@@ -595,7 +595,7 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
 
     scope = f"group:{only_group}" if only_group else (f"account:{only_account}" if only_account else "all accounts")
     print(f"\n{'═'*W}")
-    print(f"  💸 {tag}Weekly Withdrawal — {len(all_accounts)} account(s) [{scope}]")
+    print(f"  💸 {tag}Withdrawal — {len(all_accounts)} account(s) [{scope}]")
     print(f"  🪙  To     : {WALLET_ADDRESS}")
     print(f"  💵 Min    : ${MIN_WITHDRAWAL_USD}  |  Amount : floor(balance)")
     print(f"  🕗 Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S IST')}")
@@ -648,7 +648,7 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
                     cfg = shared_accounts[username]
                     start = earliest_activation_date(fetch_activation_history(page))
                     active, days = split_status(start, cfg)
-                    ranj_usd, owner_usd = weekly_split(r["amount"], active, cfg)
+                    ranj_usd, owner_usd = withdrawal_split(r["amount"], active, cfg)
                     r["shared"] = {"cfg": cfg, "active": active, "days": days,
                                    "ranj_usd": ranj_usd, "owner_usd": owner_usd}
             except Exception as e:
@@ -759,7 +759,7 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         for r in group_res:
             icon = {"success": "✅", "skipped": "⏭", "error": "❌"}.get(r["status"], "❓")
             name = f"{r['display_name']} ({r['username']})"
-            rate = "@91rs" if r["is_91"] else "@97rs"
+            rate = "@91rs" if r["is_91"] else "@100rs"
 
             if r["status"] == "success":
                 inr = returns_inr(r["amount"], r["is_91"])
@@ -794,7 +794,7 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         g_inr = sum(returns_inr(effective_usd(r), r["is_91"]) for r in group_res if r["status"] == "success")
         split_rows = [r for r in shared_by_bot.get(group_bot, []) if "shared" in r and r["status"] == "success"]
         split_usd = sum(r["shared"]["ranj_usd"] for r in split_rows)
-        split_inr = sum(r["shared"]["cfg"]["weekly_share_inr"] for r in split_rows if r["shared"]["active"])
+        split_inr = sum(returns_inr(r["shared"]["ranj_usd"], r["is_91"]) for r in split_rows if r["shared"]["active"])
         group_inr_totals[group_bot] = g_inr + split_inr
         group_success_counts[group_bot] = success_count
         t_usd = g_usd + split_usd
@@ -811,11 +811,11 @@ def main(only_account: str = None, only_group: str = None, dry_run: bool = False
         for r in split_rows:
             subtotal += (
                 f"\n  🤝 _{r['username']} Ranjitha share ${r['shared']['ranj_usd']:,} "
-                f"(₹{r['shared']['cfg']['weekly_share_inr']:,}) explicitly added to this total_"
+                f"(₹{returns_inr(r['shared']['ranj_usd'], r['is_91']):,.2f}) explicitly added to this total_"
             )
 
         group_msg = (
-            f"💸 *{tg_tag}Weekly Withdrawal — {group_label(group_bot)}*\n"
+            f"💸 *{tg_tag}Withdrawal — {group_label(group_bot)}*\n"
             f"_{datetime.now().strftime('%d %b %Y, %I:%M %p IST')}_\n\n"
             + header + "\n" + "\n\n".join(account_lines) + subtotal
             + time_notice
@@ -884,7 +884,7 @@ if __name__ == "__main__":
     valid_groups = derive_known_groups(bot_mapping)
     valid_groups.append("all")  # Add "all" as valid group
 
-    parser = argparse.ArgumentParser(description="Automated weekly withdrawal — richmakers.space")
+    parser = argparse.ArgumentParser(description="Automated withdrawal — richmakers.space")
     parser.add_argument("--dry-run", action="store_true", help="Preview only, do not submit")
     parser.add_argument("--account", help="Single R-ID (e.g. R523341)")
     parser.add_argument("--group",   help=f"Group name: {' | '.join(valid_groups)}")
