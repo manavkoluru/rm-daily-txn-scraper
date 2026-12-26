@@ -88,6 +88,17 @@ def load_user_rate_mapping() -> dict:
     return rate_91_set  # caller checks membership
 
 
+def load_moved_activations() -> dict:
+    """Returns {R_ID: usd_moved} from moved_activations.json (latest activations moved elsewhere)."""
+    path = os.path.join(_BASE, "moved_activations.json")
+    try:
+        with open(path, "r") as f:
+            raw = json.load(f)
+    except FileNotFoundError:
+        return {}
+    return {k: float(v) for k, v in raw.items() if not k.startswith("_")}
+
+
 def investment_inr(usd: float, is_91: bool) -> float:
     """Investment conversion — no tax.
     91rs accounts: 94 INR/USD  ($1000 → ₹94,000)
@@ -443,40 +454,93 @@ def format_days_to_zero(remaining: float, credit: float) -> str:
     return f"{days} days (~{months:.1f} months)"
 
 
-def format_activation_history(activations: list[dict], recent_credit: float = None) -> str:
-    """Active investment derived from recent credit; newest activations are active, rest inactive."""
-    if not activations:
-        return ""
+def apply_moved_activations(activations: list[dict], moved_usd: float) -> list[dict]:
+    """Marks the newest activations (up to moved_usd) as moved to another scheme.
 
+    Returns parsed entries [{"date": datetime, "amount": float, "moved": bool}], newest first.
+    A partially moved activation is split into a moved part and a remaining part.
+    """
     parsed = []
-    for a in activations:
+    for a in activations or []:
         d = parse_activation_date(a.get("date", ""))
         amt = a.get("amount", 0)
         if d and amt > 0:
-            parsed.append((d, amt))
-    if not parsed:
-        return ""
-    parsed.sort(key=lambda x: x[0], reverse=True)  # newest first
+            parsed.append({"date": d, "amount": amt, "moved": False})
+    parsed.sort(key=lambda x: x["date"], reverse=True)  # newest first
 
+    left = moved_usd or 0.0
+    out = []
+    for e in parsed:
+        if left <= 0.01:
+            out.append(e)
+        elif e["amount"] <= left + 0.01:
+            left -= e["amount"]
+            out.append({**e, "moved": True})
+        else:
+            out.append({**e, "amount": left, "moved": True})
+            out.append({**e, "amount": e["amount"] - left})
+            left = 0.0
+    return out
+
+
+def allocate_active(entries: list[dict], recent_credit: float = None) -> tuple[list, list, float]:
+    """Splits entries into active/inactive so active total == credit-implied target.
+
+    Newest non-moved activations fill the target first; the last one may be partly active.
+    Returns (active [(date, used, full)], inactive [entry], active_total).
+    """
+    usable = [e for e in entries if not e["moved"]]
     if recent_credit is None or recent_credit <= 0:
-        target = sum(a for _, a in parsed)  # no credit info: treat all as active
+        target = sum(e["amount"] for e in usable)  # no credit info: all non-moved active
     else:
         target = active_investment_usd(recent_credit)
 
-    active, inactive, used = [], [], 0.0
-    for d, amt in parsed:
-        if used + amt <= target + 0.01:
-            active.append((d, amt))
-            used += amt
+    active, inactive, used = [], [e for e in entries if e["moved"]], 0.0
+    for e in usable:
+        room = target - used
+        if room <= 0.01:
+            inactive.append(e)
+        elif e["amount"] <= room + 0.01:
+            active.append((e["date"], e["amount"], e["amount"]))
+            used += e["amount"]
         else:
-            inactive.append((d, amt))
+            active.append((e["date"], room, e["amount"]))
+            inactive.append({**e, "amount": e["amount"] - room})
+            used += room
+    return active, inactive, used
+
+
+def format_activation_history(activations: list[dict], recent_credit: float = None, moved_usd: float = 0.0) -> tuple[str, float]:
+    """Returns (text, active_total). Active investment derived from recent credit."""
+    entries = apply_moved_activations(activations, moved_usd)
+    if not entries:
+        return "", 0.0
+    active, inactive, used = allocate_active(entries, recent_credit)
 
     lines = [f"📊 *Active Investment:* ${used:,.2f}"]
-    for d, amt in active:
-        lines.append(f"  ✅ ${amt:,.2f} ({d.strftime('%d-%b-%Y')})")
-    if inactive:
-        lines.append(f"  ⏸ Inactive: {len(inactive)} activation(s), ${sum(a for _, a in inactive):,.2f}")
-    return "\n".join(lines)
+    for d, amt, full in active:
+        part = f" of ${full:,.2f}" if amt < full - 0.01 else ""
+        lines.append(f"  ✅ ${amt:,.2f}{part} ({d.strftime('%d-%b-%Y')})")
+    moved_total = sum(e["amount"] for e in inactive if e["moved"])
+    other = [e for e in inactive if not e["moved"]]
+    if other:
+        lines.append(f"  ⏸ Inactive: {len(other)} activation(s), ${sum(e['amount'] for e in other):,.2f}")
+    if moved_total:
+        lines.append(f"  ➡️ Moved to other scheme (inactive): ${moved_total:,.2f}")
+    return "\n".join(lines), used
+
+
+def fetch_last_withdrawal(page) -> dict:
+    """Newest withdrawal from the history page: {"date", "amount", "status"} or {}."""
+    try:
+        from withdraw_history import WITHDRAWAL_HISTORY_URL, parse_withdrawal_history
+        page.goto(WITHDRAWAL_HISTORY_URL)
+        page.wait_for_load_state("domcontentloaded", timeout=15_000)
+        history = parse_withdrawal_history(page.content())  # oldest -> newest
+        return history[-1] if history else {}
+    except Exception as e:
+        print(f"[WARN] Could not fetch withdrawal history: {e}")
+        return {}
 
 
 def format_manav_shared_lines(credit: float, cfg: dict, status: tuple, is_91: bool) -> list[str]:
@@ -522,7 +586,7 @@ def format_ranjitha_shared_block(username: str, data: dict, display_name: str, i
     return "\n".join(lines)
 
 
-def format_account_report(username: str, data: dict, display_name: str = "", is_91: bool = False, activation_history: list[dict] = None, shared_lines: list[str] = None) -> str:
+def format_account_report(username: str, data: dict, display_name: str = "", is_91: bool = False, activation_history: list[dict] = None, shared_lines: list[str] = None, moved_usd: float = 0.0, last_withdrawal: dict = None) -> str:
     """Formats dashboard data into Markdown for Telegram.
 
     E-Wallet / Remaining / Recent Credit: after 7% tax (100 INR/USD)
@@ -543,7 +607,7 @@ def format_account_report(username: str, data: dict, display_name: str = "", is_
     # Show activation history breakdown instead of total active investment
     if activation_history is not None and len(activation_history) > 0:
         # Show activation history breakdown
-        activation_text = format_activation_history(activation_history, data.get("recent_credit_amount"))
+        activation_text, _ = format_activation_history(activation_history, data.get("recent_credit_amount"), moved_usd)
         if activation_text:
             lines.append("")
             lines.append(activation_text)
@@ -576,6 +640,13 @@ def format_account_report(username: str, data: dict, display_name: str = "", is_
         v = data["recent_credit_amount"]
         date_str = data.get("recent_credit_date", "")
         lines.append(f"  • *Recent Credit:* ${v:,.2f} {inr_bracket(returns_inr(v, is_91))} on {date_str}")
+    if last_withdrawal:
+        amt = str(last_withdrawal.get("amount", "")).strip()
+        if amt and not amt.startswith("$"):
+            amt = f"${amt}"
+        lines.append(f"  • *Last Withdrawal:* {amt} on {last_withdrawal.get('date', '')} ({last_withdrawal.get('status', '')})")
+    else:
+        lines.append("  • *Last Withdrawal:* none found")
     if shared_lines:
         lines.append("")
         lines.extend(shared_lines)
@@ -623,6 +694,8 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
     account_is_91: dict[str, bool] = {}       # {R-ID: 91 rate applies (after top-up check)}
     shared_status: dict[str, tuple] = {}      # {shared R-ID: (active, days_elapsed)}
     shared_split_text: dict[str, str] = {}    # {shared R-ID: Ranjitha-group block}
+    account_active_inv: dict[str, float] = {}  # {R-ID: active investment USD (credit-derived)}
+    moved_map = load_moved_activations()
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -646,6 +719,16 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
                     is_91 = resolve_is_91(username, rate_91_set, activation_history)
                     account_is_91[username] = is_91
                     scraped_data[username] = data
+                    last_withdrawal = fetch_last_withdrawal(page)
+                    moved_usd = moved_map.get(username, 0.0)
+                    if not credit_is_recent(data):
+                        account_active_inv[username] = 0.0  # INACTIVE: nothing counted
+                    elif activation_history:
+                        _, account_active_inv[username] = format_activation_history(
+                            activation_history, data.get("recent_credit_amount"), moved_usd
+                        )
+                    else:
+                        account_active_inv[username] = data.get("active_investment", 0.0)
 
                     shared_lines = None
                     if shared_cfg:
@@ -658,7 +741,7 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
                             username, data, display_name, is_91, shared_cfg, status
                         )
 
-                    scraped_text[username] = f"✅ {format_account_report(username, data, display_name, is_91, activation_history, shared_lines)}"
+                    scraped_text[username] = f"✅ {format_account_report(username, data, display_name, is_91, activation_history, shared_lines, moved_usd, last_withdrawal)}"
                     last_error = None
                     break
                 except Exception as e:
@@ -722,6 +805,8 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
         total_remaining_inr = 0.0
         total_rewards_usd = 0.0
         total_rewards_inr = 0.0
+        total_activation_usd = 0.0
+        months_to_zero = []   # per-account months until remaining reaches zero
         shared_notes = []
 
         for uid in user_ids:
@@ -730,7 +815,7 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             d = scraped_data[uid]
             is_91 = account_is_91.get(uid, False)
             ew = d.get("e_wallet_balance", 0.0)
-            cr = effective_credit(d)
+            cr = full_cr = effective_credit(d)
             rem = d.get("remaining", 0.0)
             rw = d.get("total_rewards", 0.0)
             if uid in shared_status:
@@ -749,6 +834,12 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             total_remaining_inr += returns_inr(rem, is_91)
             total_rewards_usd += rw
             total_rewards_inr += returns_inr(rw, is_91)
+            act = account_active_inv.get(uid, 0.0)
+            if uid in shared_status:
+                act = max(act - shared_accounts[uid]["split_share_usd"], 0.0) if shared_status[uid][0] else act
+            total_activation_usd += act
+            if full_cr > 0 and rem > 0:
+                months_to_zero.append(rem / full_cr / 30)
 
         for uid in split_uids:
             # Split bot (Ranjitha): her fixed share is added to Total Daily Credit
@@ -759,6 +850,8 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             ranj_cr, _ = daily_split(effective_credit(scraped_data[uid]), shared_status[uid][0], cfg)
             total_credit_usd += ranj_cr
             total_credit_inr += returns_inr(ranj_cr, is_91)
+            if shared_status[uid][0] and ranj_cr > 0:
+                total_activation_usd += min(cfg["split_share_usd"], account_active_inv.get(uid, 0.0))
             shared_notes.append(
                 f"🤝 *{uid}* shared: your share ${ranj_cr:,.2f} "
                 f"(₹{returns_inr(ranj_cr, is_91):,.2f}) included in Total Daily Credit"
@@ -774,12 +867,16 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             "\n\n━━━━━━━━━━━━━━━━━━━━\n"
             f"💰 *Total E-Wallet:* ${total_ewallet_usd:,.2f} (₹{total_ewallet_inr:,.2f})\n"
             f"📈 *Total Daily Credit:* ${total_credit_usd:,.2f} (₹{total_credit_inr:,.2f})\n"
+            f"💼 *Total Activation Amount:* ${total_activation_usd:,.2f}\n"
             f"🏦 *Total Remaining:* ${total_remaining_usd:,.2f} (₹{total_remaining_inr:,.2f})\n"
             f"🏆 *Total Rewards:* ${total_rewards_usd:,.2f} (₹{total_rewards_inr:,.2f})"
         )
-        zero_total = format_days_to_zero(total_remaining_usd, total_credit_usd)
-        if zero_total:
-            summary_footer += f"\n⏳ *Remaining reaches zero in:* {zero_total} at ${total_credit_usd:,.2f}/day"
+        if months_to_zero:
+            avg_months = sum(months_to_zero) / len(months_to_zero)
+            summary_footer += (
+                f"\n⏳ *Avg. time for remaining to reach zero:* ~{avg_months:.1f} months "
+                f"(avg of {len(months_to_zero)} accounts)"
+            )
         if shared_notes:
             summary_footer += "\n" + "\n".join(shared_notes)
 
