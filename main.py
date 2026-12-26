@@ -14,6 +14,7 @@ from shared_split import (
     split_status,
 )
 from rate_rules import resolve_is_91
+from shared_split import parse_activation_date
 from commission_tracker import (
     ACCOUNT,
     REFERRAL_ACCOUNT,
@@ -23,6 +24,7 @@ from commission_tracker import (
     load_state as load_commission_state,
     save_state as save_commission_state,
     today_ist,
+    IST,
 )
 
 try:
@@ -76,8 +78,8 @@ def load_user_name_mapping() -> dict:
 
 
 def load_user_rate_mapping() -> dict:
-    """Returns {R_ID: rate} where rate is 91 or 97.
-    Accounts in rate_91 list get 91, all others get 97.
+    """Returns {R_ID: rate} where rate is 100 (rate_91 list is empty).
+    Accounts in rate_91 list get 91, all others get 100.
     """
     path = os.path.join(_BASE, "user_rate_mapping.json")
     with open(path, "r") as f:
@@ -89,7 +91,7 @@ def load_user_rate_mapping() -> dict:
 def investment_inr(usd: float, is_91: bool) -> float:
     """Investment conversion — no tax.
     91rs accounts: 94 INR/USD  ($1000 → ₹94,000)
-    97rs accounts: 100 INR/USD ($1000 → ₹1,00,000)
+    100rs accounts: 100 INR/USD ($1000 → ₹1,00,000)
     """
     rate = 94 if is_91 else 100
     return round(usd * rate, 2)
@@ -98,9 +100,9 @@ def investment_inr(usd: float, is_91: bool) -> float:
 def returns_inr(usd: float, is_91: bool) -> float:
     """Returns/income conversion — 7% tax deducted.
     91rs accounts: $10 → 10 * 91 * 0.93 = ₹846.30
-    97rs accounts: $10 → 10 * 97 * 0.93 = ₹902.10
+    100rs accounts: $10 → 10 * 100 * 0.93 = ₹930.00
     """
-    rate = 91 if is_91 else 97
+    rate = 91 if is_91 else 100
     return round(usd * rate * 0.93, 2)
 
 
@@ -239,12 +241,14 @@ def parse_dashboard_html(html_content: str) -> dict:
         h5_elem = card.find("h5")
         p_elem = card.find("p")
         if h5_elem and p_elem:
-            label = p_elem.get_text(strip=True)
+            label = re.sub(r"\s+", " ", p_elem.get_text().replace("\xa0", " ")).strip()
             val_match = re.search(r"\$\s*([\d,]+\.?\d*)", h5_elem.get_text())
             if val_match:
                 amount = float(val_match.group(1).replace(",", ""))
                 key = label.lower().replace(" ", "_").rstrip("_")
                 details[key] = amount
+                if key == "total_reward":
+                    details["total_rewards"] = amount
 
     # 6. Most recent Credit transaction (E-wallet only) & last 3 credits for flushout check
     txn_table = soup.find("h5", string=re.compile("Recent Transaction"))
@@ -403,75 +407,80 @@ def fetch_activation_history(page) -> list[dict]:
         return []
 
 
-def format_activation_history(activations: list[dict]) -> str:
-    """Formats activation history with days old and commission status.
+ROI_PER_1000_USD = 3.3   # fixed daily ROI per $1000 for every account
 
-    Returns formatted string or empty if no activations.
+
+def credit_is_recent(data: dict, today=None) -> bool:
+    """True if the recent credit was credited today or yesterday (IST).
+
+    No credit data -> False. Unparseable date -> True (cannot tell, do not flag).
     """
+    if data.get("recent_credit_amount") is None:
+        return False
+    parsed = parse_activation_date(data.get("recent_credit_date", "") or "")
+    if parsed is None:
+        return True
+    today = today or datetime.now(IST).date()
+    return parsed.date() >= today - timedelta(days=1)
+
+
+def effective_credit(data: dict) -> float:
+    """Recent credit counted for totals/splits; 0 when the account is INACTIVE."""
+    return data.get("recent_credit_amount", 0.0) if credit_is_recent(data) else 0.0
+
+
+def active_investment_usd(credit: float) -> float:
+    """Active investment implied by the recent credit at the fixed ROI (3.3 per $1000)."""
+    return round(credit / ROI_PER_1000_USD) * 1000.0
+
+
+def format_days_to_zero(remaining: float, credit: float) -> str:
+    """Days/months until remaining reaches zero at the current daily credit."""
+    if credit <= 0 or remaining <= 0:
+        return ""
+    days = int(-(-remaining // credit))  # ceil
+    months = days / 30
+    return f"{days} days (~{months:.1f} months)"
+
+
+def format_activation_history(activations: list[dict], recent_credit: float = None) -> str:
+    """Active investment derived from recent credit; newest activations are active, rest inactive."""
     if not activations:
         return ""
 
-    today = datetime.now()
-    lines = []
-    total_amount = sum(a.get("amount", 0) for a in activations)
+    parsed = []
+    for a in activations:
+        d = parse_activation_date(a.get("date", ""))
+        amt = a.get("amount", 0)
+        if d and amt > 0:
+            parsed.append((d, amt))
+    if not parsed:
+        return ""
+    parsed.sort(key=lambda x: x[0], reverse=True)  # newest first
 
-    lines.append(f"📊 *Active Investment:* ${total_amount:,.2f}")
-    lines.append("")
+    if recent_credit is None or recent_credit <= 0:
+        target = sum(a for _, a in parsed)  # no credit info: treat all as active
+    else:
+        target = active_investment_usd(recent_credit)
 
-    for activation in activations:
-        try:
-            date_str = activation.get("date", "").strip()
-            amount = activation.get("amount", 0)
+    active, inactive, used = [], [], 0.0
+    for d, amt in parsed:
+        if used + amt <= target + 0.01:
+            active.append((d, amt))
+            used += amt
+        else:
+            inactive.append((d, amt))
 
-            if not date_str or amount <= 0:
-                continue
-
-            # Try multiple date formats
-            act_date = None
-            for fmt in ["%d-%b-%Y", "%d %b %Y", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d"]:
-                try:
-                    act_date = datetime.strptime(date_str, fmt)
-                    break
-                except ValueError:
-                    continue
-
-            if not act_date:
-                # If still no match, try to be more flexible
-                # Extract any date-like pattern and try to parse
-                date_match = re.search(r"(\d{1,2})[/-](\w+)[/-](\d{4})", date_str)
-                if date_match:
-                    try:
-                        day, month_str, year = date_match.groups()
-                        # Try parsing with month name
-                        act_date = datetime.strptime(f"{day}-{month_str}-{year}", "%d-%b-%Y")
-                    except:
-                        continue
-                else:
-                    continue
-
-            days_old = (today - act_date).days
-            if days_old < 0:
-                days_old = 0  # In case of future dates
-
-            # Determine status and indicator
-            if days_old >= 200:
-                status = "⛔ Commission stopped"
-            elif days_old >= 195:
-                status = "⚠️  Expiring soon (195+ days)"
-            else:
-                status = "✅ Commission active"
-
-            date_formatted = act_date.strftime("%d-%b-%Y")
-            lines.append(f"  • ${amount:,.2f} on {date_formatted} ({days_old} days old) {status}")
-
-        except Exception as e:
-            continue
-
-    return "\n".join(lines) if len(lines) > 1 else ""
+    lines = [f"📊 *Active Investment:* ${used:,.2f}"]
+    for d, amt in active:
+        lines.append(f"  ✅ ${amt:,.2f} ({d.strftime('%d-%b-%Y')})")
+    if inactive:
+        lines.append(f"  ⏸ Inactive: {len(inactive)} activation(s), ${sum(a for _, a in inactive):,.2f}")
+    return "\n".join(lines)
 
 
 def format_manav_shared_lines(credit: float, cfg: dict, status: tuple, is_91: bool) -> list[str]:
-    """Owner-group (Manav) lines for a shared account: shows Ranjitha's share and the remainder."""
+    """Owner-group (Manav) lines for a shared account: equal split with Ranjitha."""
     active, days = status
     ranj, owner = daily_split(credit, active, cfg)
     total = cfg["total_investment_usd"]
@@ -485,7 +494,7 @@ def format_manav_shared_lines(credit: float, cfg: dict, status: tuple, is_91: bo
         lines.append(f"  • *Ranjitha share:* ${ranj:,.2f} {inr_bracket(returns_inr(ranj, is_91))}/day{day_info}")
     else:
         lines.append(f"  • *Ranjitha share:* ended after {cfg['split_days']} days")
-    lines.append(f"  • *Manav share (credit − Ranjitha):* ${owner:,.2f} {inr_bracket(returns_inr(owner, is_91))}")
+    lines.append(f"  • *Manav share:* ${owner:,.2f} {inr_bracket(returns_inr(owner, is_91))}/day")
     return lines
 
 
@@ -493,14 +502,16 @@ def format_ranjitha_shared_block(username: str, data: dict, display_name: str, i
     """Ranjitha-group block for a shared account (her $3,000 share only)."""
     active, days = status
     label = f"{display_name} ({username})" if display_name else username
-    rate_tag = "@91rs" if is_91 else "@97rs"
-    credit = data.get("recent_credit_amount", 0.0)
+    rate_tag = "@91rs" if is_91 else "@100rs"
+    credit = effective_credit(data)
     ranj, _ = daily_split(credit, active, cfg)
     lines = [
         f"🤝 *{label}* _{rate_tag}_ _(shared)_",
         f"  • *Total active investment:* ${cfg['total_investment_usd']:,}",
         f"  • *Your share:* ${cfg['split_share_usd']:,}",
     ]
+    if not credit_is_recent(data):
+        lines.append(f"  🔴 *INACTIVE* — last credit: {data.get('recent_credit_date', 'none')}")
     if active:
         day_info = f" (day {days} of {cfg['split_days']})" if days is not None else " (activation date unknown)"
         lines.append(
@@ -514,14 +525,16 @@ def format_ranjitha_shared_block(username: str, data: dict, display_name: str, i
 def format_account_report(username: str, data: dict, display_name: str = "", is_91: bool = False, activation_history: list[dict] = None, shared_lines: list[str] = None) -> str:
     """Formats dashboard data into Markdown for Telegram.
 
-    E-Wallet / Remaining / Recent Credit: after 7% tax (91 or 97 INR/USD)
-    Active Investment: shown as breakdown of topups with commission status
+    E-Wallet / Remaining / Recent Credit: after 7% tax (100 INR/USD)
+    Active Investment: derived from recent credit (3.3 per $1000)
 
     Includes TOPUP alert if remaining balance < 15 days of daily credit.
     """
     label = f"{display_name} ({username})" if display_name else username
-    rate_tag = "@91rs" if is_91 else "@97rs"
-    lines = [f"👤 *{label}* _{rate_tag}_"]
+    rate_tag = "@91rs" if is_91 else "@100rs"
+    recent = credit_is_recent(data)
+    status_tag = "" if recent else " 🔴 *INACTIVE*"
+    lines = [f"👤 *{label}* _{rate_tag}_{status_tag}"]
     if "user_id" in data:
         lines.append(f"  • *User ID:* `{data['user_id']}`")
     if "rank" in data:
@@ -530,7 +543,7 @@ def format_account_report(username: str, data: dict, display_name: str = "", is_
     # Show activation history breakdown instead of total active investment
     if activation_history is not None and len(activation_history) > 0:
         # Show activation history breakdown
-        activation_text = format_activation_history(activation_history)
+        activation_text = format_activation_history(activation_history, data.get("recent_credit_amount"))
         if activation_text:
             lines.append("")
             lines.append(activation_text)
@@ -553,6 +566,9 @@ def format_account_report(username: str, data: dict, display_name: str = "", is_
         if "recent_credit_amount" in data and data["recent_credit_amount"] > 0:
             daily_credit = data["recent_credit_amount"]
             days_remaining = v / daily_credit
+            zero_text = format_days_to_zero(v, daily_credit)
+            if zero_text:
+                lines.append(f"  • *Zero in:* {zero_text} at ${daily_credit:,.2f}/day")
             if days_remaining < 15:
                 lines.append(f"  ⚠️  *TOPUP NEEDED* — Remaining covers only ~{int(days_remaining)} days at ${daily_credit:,.2f}/day")
 
@@ -636,7 +652,7 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
                         status = split_status(earliest_activation_date(activation_history), shared_cfg)
                         shared_status[username] = status
                         shared_lines = format_manav_shared_lines(
-                            data.get("recent_credit_amount", 0.0), shared_cfg, status, is_91
+                            effective_credit(data), shared_cfg, status, is_91
                         )
                         shared_split_text[username] = "✅ " + format_ranjitha_shared_block(
                             username, data, display_name, is_91, shared_cfg, status
@@ -704,6 +720,8 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
         total_credit_inr = 0.0
         total_remaining_usd = 0.0
         total_remaining_inr = 0.0
+        total_rewards_usd = 0.0
+        total_rewards_inr = 0.0
         shared_notes = []
 
         for uid in user_ids:
@@ -712,8 +730,9 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             d = scraped_data[uid]
             is_91 = account_is_91.get(uid, False)
             ew = d.get("e_wallet_balance", 0.0)
-            cr = d.get("recent_credit_amount", 0.0)
+            cr = effective_credit(d)
             rem = d.get("remaining", 0.0)
+            rw = d.get("total_rewards", 0.0)
             if uid in shared_status:
                 # Owner bot (Manav): credit minus Ranjitha's share
                 cfg = shared_accounts[uid]
@@ -728,6 +747,8 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             total_credit_inr += returns_inr(cr, is_91)
             total_remaining_usd += rem
             total_remaining_inr += returns_inr(rem, is_91)
+            total_rewards_usd += rw
+            total_rewards_inr += returns_inr(rw, is_91)
 
         for uid in split_uids:
             # Split bot (Ranjitha): her fixed share is added to Total Daily Credit
@@ -735,7 +756,7 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
                 continue
             cfg = shared_accounts[uid]
             is_91 = account_is_91.get(uid, False)
-            ranj_cr, _ = daily_split(scraped_data[uid].get("recent_credit_amount", 0.0), shared_status[uid][0], cfg)
+            ranj_cr, _ = daily_split(effective_credit(scraped_data[uid]), shared_status[uid][0], cfg)
             total_credit_usd += ranj_cr
             total_credit_inr += returns_inr(ranj_cr, is_91)
             shared_notes.append(
@@ -753,8 +774,12 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
             "\n\n━━━━━━━━━━━━━━━━━━━━\n"
             f"💰 *Total E-Wallet:* ${total_ewallet_usd:,.2f} (₹{total_ewallet_inr:,.2f})\n"
             f"📈 *Total Daily Credit:* ${total_credit_usd:,.2f} (₹{total_credit_inr:,.2f})\n"
-            f"🏦 *Total Remaining:* ${total_remaining_usd:,.2f} (₹{total_remaining_inr:,.2f})"
+            f"🏦 *Total Remaining:* ${total_remaining_usd:,.2f} (₹{total_remaining_inr:,.2f})\n"
+            f"🏆 *Total Rewards:* ${total_rewards_usd:,.2f} (₹{total_rewards_inr:,.2f})"
         )
+        zero_total = format_days_to_zero(total_remaining_usd, total_credit_usd)
+        if zero_total:
+            summary_footer += f"\n⏳ *Remaining reaches zero in:* {zero_total} at ${total_credit_usd:,.2f}/day"
         if shared_notes:
             summary_footer += "\n" + "\n".join(shared_notes)
 
@@ -766,9 +791,6 @@ def main(only_bot: str = None, exclude_manjula: bool = False, commission_only: b
 
         # Send to group's own bot
         send_to_bot(bot_name, bot_config, message)
-        if bot_config.get(bot_name, {}).get("no_fallback"):
-            send_to_bot("rm_daily_txns_manav_bot", bot_config, message)
-            continue
         # Poornima group: also send to manav and others bots
         if bot_name == "rm_daily_txns_poornima_bot":
             send_to_bot("rm_daily_txns_manav_bot", bot_config, message)

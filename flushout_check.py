@@ -64,7 +64,7 @@ def load_rate_91_set() -> set:
 
 def returns_inr(usd: float, is_91: bool) -> float:
     """E-wallet conversion with 7% tax deducted."""
-    return round(usd * (91 if is_91 else 97) * 0.93, 2)
+    return round(usd * (91 if is_91 else 100) * 0.93, 2)
 
 
 # ── JSON loaders ──────────────────────────────────────────────────────────────
@@ -479,7 +479,7 @@ def main(only_account: str = None, only_group: str = None):
         # Add alert accounts first
         for r in alerts:
             name = f"{r['display_name']} ({r['username']})"
-            rate = "@91rs" if r["is_91"] else "@97rs"
+            rate = "@91rs" if r["is_91"] else "@100rs"
             inr_remaining = returns_inr(r["remaining"], r["is_91"])
             inr_daily = returns_inr(r["daily_credit"], r["is_91"])
 

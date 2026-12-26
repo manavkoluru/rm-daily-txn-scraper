@@ -82,7 +82,7 @@ def load_rate_91_set() -> set:
 
 def returns_inr(usd: float, is_91: bool) -> float:
     """E-wallet conversion with 7% tax deducted."""
-    return round(usd * (91 if is_91 else 97) * 0.93, 2)
+    return round(usd * (91 if is_91 else 100) * 0.93, 2)
 
 
 # ── JSON loaders ──────────────────────────────────────────────────────────────

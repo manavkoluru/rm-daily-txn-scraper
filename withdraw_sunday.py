@@ -55,7 +55,7 @@ W = 64   # console width
 
 def returns_inr(usd: float, is_91: bool) -> float:
     """E-wallet withdrawals use the returns rate (7% tax deducted)."""
-    return round(usd * (91 if is_91 else 97) * 0.93, 2)
+    return round(usd * (91 if is_91 else 100) * 0.93, 2)
 
 
 # ── JSON loaders ──────────────────────────────────────────────────────────────
@@ -446,7 +446,7 @@ def main(dry_run: bool = False):
         for r in group_res:
             icon = {"success": "✅", "skipped": "⏭", "error": "❌"}.get(r["status"], "❓")
             name = f"{r['display_name']} ({r['username']})"
-            rate = "@91rs" if r["is_91"] else "@97rs"
+            rate = "@91rs" if r["is_91"] else "@100rs"
 
             if r["status"] == "success":
                 inr = returns_inr(r["amount"], r["is_91"])
