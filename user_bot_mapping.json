@@ -2,7 +2,7 @@
   "_comment": "Map each bot to the R-ID usernames it should receive reports for. A user can appear in multiple bots. Ranjitha : 'R635562'  --- Deepa : 'R656543' --- --- uma : 'R423643', 'R114642'",
   "rm_daily_txns_ranjitha_bot": [
     "R553232", "R252515", "R655231", "R531333", "R661246",
-    "R446254", "R346252", "R446446", "R546465", "R462236",
+    "R446254", "R346252", "R462236",
     "R366545", "R241653", "R645643", "R325553",
     "R416232", "R223512", "R155424"
   ],
